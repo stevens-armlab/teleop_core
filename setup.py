@@ -25,6 +25,8 @@ setup(
         'console_scripts': [
             'teleop_cmd = teleop_core.teleop_cmd:main',
             'teleop_fr3 = teleop_core.teleop_fr3:main',
+            'teleop_kinova_gen3 = teleop_core.teleop_kinova_gen3:main',
+            'hand_mode_gui = teleop_core.hand_mode_gui:main',
             'teleop_xarm7 = teleop_core.teleop_xarm7:main',
         ],
     },

@@ -65,6 +65,49 @@ ros2 run teleop_core teleop_xarm7
 - Parameters: `rate` (100), `position_scale` (5), `orientation_scale` (1),
   `viewer_R_robotbase` (row-major 3x3, default identity), `*_topic`.
 
+### `teleop_kinova_gen3` — Kinova Gen3 7-DoF
+```bash
+ros2 run teleop_core teleop_kinova_gen3
+# or, with the MuJoCo sim, Touch driver and resolved-rate controller in one go:
+ros2 launch kinova_gen3_mujoco mujoco_haptic_teleop.launch.py
+```
+- Button 1 (front button, `/arm/front`), hold: clutch. The press anchors the stylus and
+  tool poses, and motion since then drives the arm. On release the current tool pose is
+  sent once, so the arm stops where it is.
+  If the stylus stream stops while clutched, the arm holds until the clutch is pressed again.
+- Button 2 (back button, `/arm/back`), hold: move the hand's fingers, according to the
+  hand mode on `/hand/mode` (`std_msgs/String`, latched; default `curl`, set by
+  `hand_mode_gui`). Each mode keeps its own alternation:
+  - `curl`: the first press curls, then extend, curl, ... on `/hand/curl_command`.
+  - `spread`: the first press spreads finger1 and finger2, then close, spread, ... on
+    `/hand/spread_command`.
+
+  While held, `+1` or `-1` (`std_msgs/Float64`) is published every cycle, and `0` once on
+  release. Changing mode while held stops the motion until the next press. Independent of
+  the clutch. In the MuJoCo
+  sim, `kinova_gen3_mujoco`'s `hand_tendon_motor` drives the tendon-coupled fingers from it.
+- Subscribes: `/arm/measured_cp`, `/arm/front` (`Joy`), `/cartesian_pose_publisher/pose`
+  (`PoseStamped`, `base_link`). That pose is the frame the stylus tip drives: whichever
+  `tip_frame` the pose publisher streams. In the MuJoCo sim with the hand mounted, that's
+  the hand's `grasp_center`. Publishes: `/resolved_rate_controller/desired_pose`
+  (`PoseStamped`), consumed by `kinova_gen3_resolved_rate_control`.
+- Parameters: `rate` (100), `position_scale` (1), `orientation_scale` (1),
+  `viewer_R_robotbase` (default `[0,-1,0, 1,0,0, 0,0,1]`: operator behind the robot,
+  looking along its +x), `clutch_topic`, `grasp_topic`, `curl_command_topic`, `haptic_timeout` / `robot_pose_timeout` (0.25 s),
+  `*_topic`.
+- With the default mapping, moving the stylus right, up, or away from you moves the tool
+  -y, +z, or +x in `base_link`. Stylus rotations map about the same axes, whatever the
+  stylus or tool orientation.
+
+### `hand_mode_gui` — curl / spread switch for the grasp button
+```bash
+ros2 run teleop_core hand_mode_gui   # also started by kinova_gen3_mujoco's teleop launch
+```
+A small window with one toggle button: CURL mode (green) or SPREAD mode (blue). It publishes
+`curl` / `spread` on `/hand/mode` (latched) at start-up and on every click.
+`teleop_kinova_gen3` uses it to decide what the back button does. Parameters:
+`initial_mode` (`curl`), `hand_mode_topic`. Needs a display.
+
 ### `teleop_fr3` — Franka Research 3 on Husky
 ```bash
 ros2 run teleop_core teleop_fr3

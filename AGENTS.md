@@ -13,7 +13,8 @@ passing test does not mean a motion is safe.
 - A node must publish **nothing** (or hold the current pose, as `teleop_xarm7` does)
   until it has received both a haptic pose and a robot pose. Never publish a
   command computed from `None` or default-initialized state.
-- Motion commands are only produced while the clutch (button 2) is held.
+- Motion commands are only produced while the clutch is held: button 2 for the
+  existing nodes, button 1 (`/arm/front`) for `teleop_kinova_gen3` (maintainer decision).
   Releasing the clutch must clear the anchor so the next press re-anchors.
   Do not change this contract without the maintainer's explicit approval.
 - Do not raise default scale factors (`position_scale`, `orientation_scale`) or
@@ -34,8 +35,10 @@ passing test does not mean a motion is safe.
 ## Haptic driver setup (3D Systems Touch → ROS 2)
 
 Follow these steps in order on a fresh Ubuntu 24.04 + ROS 2 Jazzy machine. The
-result is the `sensable_phantom` node publishing `/arm/measured_cp`,
-`/arm/button1`, and `/arm/button2`, which this package consumes.
+result is the `sensable_phantom` node publishing `/arm/measured_cp`, plus
+`/arm/front` (button 1) and `/arm/back` (button 2), which this package consumes.
+The `devel` driver uses these names. The older `/arm/button1|button2` defaults in
+`teleop_xarm7`, `teleop_fr3`, and `teleop_cmd` need remapping (`-r /arm/button2:=/arm/back`).
 Last verified: 2026-11-19, 30-package workspace build.
 
 ### 0. Use the system Python in every terminal
@@ -175,6 +178,7 @@ teleop_core/
 │   ├── kdl_utils.py      # shared frame conversions + anchoring math
 │   ├── teleop_fr3.py     # Franka Research 3
 │   ├── teleop_xarm7.py   # xArm7 (RCM / surgical)
+│   ├── teleop_kinova_gen3.py  # Kinova Gen3 (resolved-rate pose goals)
 │   └── teleop_cmd.py     # bimanual UVMS (RexROV)
 ├── config/               # installed to share/teleop_core/config
 └── test/
