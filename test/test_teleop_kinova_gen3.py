@@ -222,3 +222,44 @@ def test_hand_mode_gui_toggle_publishes_latched_mode():
         late.destroy_node()
     finally:
         rclpy.shutdown(context=context)
+
+
+def test_gui_button_tiles_follow_the_stylus_buttons():
+    from teleop_core.hand_mode_gui import (CLUTCH_COLOUR, NO_SIGNAL_COLOUR, RELEASED_COLOUR,
+                                           STYLE)
+    context = rclpy.Context()
+    rclpy.init(context=context, domain_id=150 + (os.getpid() + 13) % 40)
+    try:
+        gui = HandModeGui(context=context)
+        driver = rclpy.create_node('fake_touch_buttons', context=context)
+        front = driver.create_publisher(Joy, '/arm/front', 10)
+        back = driver.create_publisher(Joy, '/arm/back', 10)
+        executor = SingleThreadedExecutor(context=context)
+        executor.add_node(gui)
+        executor.add_node(driver)
+
+        def press(pub, value, seconds=0.4):
+            pub.publish(Joy(buttons=[value]))
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                executor.spin_once(timeout_sec=0.02)
+
+        assert gui.tile('front')[1] == NO_SIGNAL_COLOUR    # nothing from the driver yet
+        assert 'no signal' in gui.tile('back')[0]
+        press(front, 1)
+        assert gui.tile('front') == ('Button 1 (front)\nCLUTCH\nENGAGED', CLUTCH_COLOUR)
+        press(front, 0)
+        assert gui.tile('front')[1] == RELEASED_COLOUR
+        press(back, 1)
+        text, colour = gui.tile('back')
+        assert colour == STYLE['curl'][1] and 'curl / extend' in text and 'ENGAGED' in text
+        gui.toggle()                                       # spread mode: tile follows
+        text, colour = gui.tile('back')
+        assert colour == STYLE['spread'][1] and 'spread / close' in text
+        press(back, 0)
+        assert gui.tile('back')[1] == RELEASED_COLOUR
+        executor.shutdown()
+        gui.destroy_node()
+        driver.destroy_node()
+    finally:
+        rclpy.shutdown(context=context)

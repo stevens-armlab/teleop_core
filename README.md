@@ -99,14 +99,23 @@ ros2 launch kinova_gen3_mujoco mujoco_haptic_teleop.launch.py
   -y, +z, or +x in `base_link`. Stylus rotations map about the same axes, whatever the
   stylus or tool orientation.
 
-### `hand_mode_gui` — curl / spread switch for the grasp button
+### `hand_mode_gui` — teleop panel: curl / spread switch and button tiles
 ```bash
 ros2 run teleop_core hand_mode_gui   # also started by kinova_gen3_mujoco's teleop launch
 ```
-A small window with one toggle button: CURL mode (green) or SPREAD mode (blue). It publishes
-`curl` / `spread` on `/hand/mode` (latched) at start-up and on every click.
-`teleop_kinova_gen3` uses it to decide what the back button does. Parameters:
-`initial_mode` (`curl`), `hand_mode_topic`. Needs a display.
+A small window titled "Teleop panel":
+- **Mode switch:** CURL mode (green) or SPREAD mode (blue). It publishes `curl` / `spread`
+  on `/hand/mode` (latched) at start-up and on every click. `teleop_kinova_gen3` uses it to
+  decide what the back button does.
+- **Button tiles** (display only), read from `/arm/front` and `/arm/back`:
+  - *Button 1 (front) CLUTCH*: orange while pressed.
+  - *Button 2 (back) HAND*: the current mode's colour while pressed, with the mode's
+    action in its label.
+  - Dark grey means released. Light grey "no signal" means the Touch driver hasn't
+    published yet.
+
+Parameters: `initial_mode` (`curl`), `hand_mode_topic`, `front_topic`, `back_topic`. Needs
+a display.
 
 ### `teleop_fr3` — Franka Research 3 on Husky
 ```bash
