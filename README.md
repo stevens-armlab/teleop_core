@@ -91,8 +91,9 @@ ros2 launch kinova_gen3_mujoco mujoco_haptic_teleop.launch.py
   `tip_frame` the pose publisher streams. In the MuJoCo sim with the hand mounted, that's
   the hand's `grasp_center`. Publishes: `/resolved_rate_controller/desired_pose`
   (`PoseStamped`), consumed by `kinova_gen3_resolved_rate_control`.
-- Parameters: `rate` (100), `position_scale` (1), `orientation_scale` (1),
-  `viewer_R_robotbase` (default `[0,-1,0, 1,0,0, 0,0,1]`: operator behind the robot,
+- Parameters: `rate` (100), `position_scale` (1, start-up value; changed live by a
+  `std_msgs/Float64` on `position_scale_topic`, default `/teleop/position_scale`),
+  `orientation_scale` (1), `viewer_R_robotbase` (default `[0,-1,0, 1,0,0, 0,0,1]`: operator behind the robot,
   looking along its +x), `clutch_topic`, `grasp_topic`, `curl_command_topic`, `haptic_timeout` / `robot_pose_timeout` (0.25 s),
   `*_topic`.
 - With the default mapping, moving the stylus right, up, or away from you moves the tool
@@ -114,8 +115,15 @@ A small window titled "Teleop panel":
   - Dark grey means released. Light grey "no signal" means the Touch driver hasn't
     published yet.
 
-Parameters: `initial_mode` (`curl`), `hand_mode_topic`, `front_topic`, `back_topic`. Needs
-a display.
+- **Position scale buttons:** `0.5x` / `1x` / `2x` (the selected one is purple). A click
+  publishes the scale on `/teleop/position_scale` (`std_msgs/Float64`, latched), and
+  `teleop_kinova_gen3` applies it at once. Mid-clutch, the node re-anchors at the current
+  stylus pose and last commanded tool pose, so the arm doesn't jump; only motion after the
+  click uses the new scale.
+
+Parameters: `initial_mode` (`curl`), `position_scales` (`[0.5, 1.0, 2.0]`),
+`initial_position_scale` (1.0; the teleop launch passes its `position_scale`),
+`hand_mode_topic`, `position_scale_topic`, `front_topic`, `back_topic`. Needs a display.
 
 ### `teleop_fr3` — Franka Research 3 on Husky
 ```bash

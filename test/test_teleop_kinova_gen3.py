@@ -36,6 +36,8 @@ class Harness:
             PoseStamped, '/cartesian_pose_publisher/pose', 10)
         self.grasp_pub = self.peer.create_publisher(Joy, '/arm/back', 10)
         self.mode_pub = self.peer.create_publisher(String, '/hand/mode', HAND_MODE_QOS)
+        self.scale_pub = self.peer.create_publisher(Float64, '/teleop/position_scale',
+                                                    HAND_MODE_QOS)
         self.spreads = []
         self.peer.create_subscription(Float64, '/hand/spread_command',
                                       lambda m: self.spreads.append(m.data), 50)
@@ -146,6 +148,46 @@ def test_stylus_dropout_while_clutched_holds_until_new_press(harness):
     harness.clutch(True)
     harness.spin(0.2)
     assert all(PyKDL.Equal(_frame(m), TCP, 1e-6) for m in harness.take())
+
+
+def test_position_scale_changes_live_without_a_jump(harness):
+    harness.clutch(True)
+    harness.spin(0.2)
+    # Scale 1: stylus 2 cm right -> robot -y 2 cm.
+    harness.haptic = PyKDL.Frame(ANCHOR.M, ANCHOR.p + PyKDL.Vector(0.02, 0.0, 0.0))
+    harness.spin(0.2)
+    before = _frame(harness.take()[-1])
+    assert PyKDL.Equal(before.p - TCP.p, PyKDL.Vector(0.0, -0.02, 0.0), 1e-6)
+
+    # Switch to 2x while clutched: the arm stays where it was commanded.
+    harness.scale_pub.publish(Float64(data=2.0))
+    harness.spin(0.2)
+    assert harness.teleop.pos_sf == 2.0
+    assert all(PyKDL.Equal(_frame(m), before, 1e-6) for m in harness.take())
+
+    # Another 1 cm of stylus now moves the robot 2 cm.
+    harness.haptic = PyKDL.Frame(ANCHOR.M, ANCHOR.p + PyKDL.Vector(0.03, 0.0, 0.0))
+    harness.spin(0.2)
+    last = _frame(harness.take()[-1])
+    assert PyKDL.Equal(last.p - before.p, PyKDL.Vector(0.0, -0.02, 0.0), 1e-6)
+    assert PyKDL.Equal(last.M, TCP.M, 1e-6)
+
+    # Non-positive values are ignored.
+    harness.scale_pub.publish(Float64(data=0.0))
+    harness.spin(0.2)
+    assert harness.teleop.pos_sf == 2.0
+
+    # Released: a change just applies from the next press.
+    harness.clutch(False)
+    harness.scale_pub.publish(Float64(data=0.5))
+    harness.spin(0.2)
+    harness.take()
+    harness.clutch(True)
+    harness.spin(0.2)
+    harness.haptic = PyKDL.Frame(ANCHOR.M, ANCHOR.p + PyKDL.Vector(0.05, 0.0, 0.0))
+    harness.spin(0.2)
+    last = _frame(harness.take()[-1])
+    assert PyKDL.Equal(last.p - TCP.p, PyKDL.Vector(0.0, -0.01, 0.0), 1e-6)
 
 
 def test_grasp_button_alternates_curl_and_extend(harness):
@@ -261,5 +303,34 @@ def test_gui_button_tiles_follow_the_stylus_buttons():
         executor.shutdown()
         gui.destroy_node()
         driver.destroy_node()
+    finally:
+        rclpy.shutdown(context=context)
+
+
+def test_gui_scale_buttons_publish_latched_scale():
+    from teleop_core.hand_mode_gui import SCALE_IDLE_COLOUR, SCALE_SELECTED_COLOUR
+    context = rclpy.Context()
+    rclpy.init(context=context, domain_id=150 + (os.getpid() + 19) % 40)
+    try:
+        gui = HandModeGui(context=context)
+        assert gui.scales == [0.5, 1.0, 2.0] and gui.scale == 1.0
+        assert gui.scale_button(1.0) == ('1x', SCALE_SELECTED_COLOUR)
+        gui.set_scale(2.0)               # published before anyone subscribes
+        assert gui.scale_button(2.0) == ('2x', SCALE_SELECTED_COLOUR)
+        assert gui.scale_button(1.0)[1] == SCALE_IDLE_COLOUR
+        late = rclpy.create_node('late_scale_listener', context=context)
+        got = []
+        late.create_subscription(Float64, '/teleop/position_scale',
+                                 lambda m: got.append(m.data), HAND_MODE_QOS)
+        executor = SingleThreadedExecutor(context=context)
+        executor.add_node(gui)
+        executor.add_node(late)
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end and not got:
+            executor.spin_once(timeout_sec=0.05)
+        assert got == [2.0]              # latched: the late subscriber gets the current scale
+        executor.shutdown()
+        gui.destroy_node()
+        late.destroy_node()
     finally:
         rclpy.shutdown(context=context)

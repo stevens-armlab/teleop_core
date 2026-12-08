@@ -25,6 +25,12 @@ every cycle; on release, 0 once. Changing mode while the button is held stops th
 until the next press. kinova_gen3_mujoco's hand_tendon_motor and hand_spread act on these
 commands. The grasp button works with or without the clutch.
 
+Position scale: ``position_scale`` sets the start-up value. A std_msgs/Float64 on
+``position_scale_topic`` (latched; hand_mode_gui's scale buttons publish it) changes it live.
+If the clutch is held, the node re-anchors at the current stylus pose and the last
+commanded tool pose, so the arm does not jump; only motion after the change uses the new
+scale. Non-positive values are ignored.
+
 Mapping, with the default ``viewer_R_robotbase`` (operator behind the robot,
 looking along its +x): stylus right -> robot -y, stylus up -> robot +z, stylus
 away from the operator -> robot +x. Stylus rotations map about the same axes.
@@ -69,6 +75,7 @@ class TeleopKinovaGen3(Node):
         self.declare_parameter('curl_command_topic', '/hand/curl_command')
         self.declare_parameter('spread_command_topic', '/hand/spread_command')
         self.declare_parameter('hand_mode_topic', '/hand/mode')
+        self.declare_parameter('position_scale_topic', '/teleop/position_scale')
         # Inputs older than this (seconds since receipt) are not used.
         self.declare_parameter('haptic_timeout', 0.25)
         self.declare_parameter('robot_pose_timeout', 0.25)
@@ -97,6 +104,7 @@ class TeleopKinovaGen3(Node):
         self.anchor = None
         self.tcp0 = None
         self.tcp0_anchor = None
+        self.last_command = None        # last pose published while anchored
         self.grasp_pressed = False      # physical button state
         self.grasp_held = False         # button down and driving the current mode
         self.hand_mode = 'curl'
@@ -109,6 +117,8 @@ class TeleopKinovaGen3(Node):
             'curl': self.create_publisher(Float64, gp('curl_command_topic'), 10),
             'spread': self.create_publisher(Float64, gp('spread_command_topic'), 10),
         }
+        self.create_subscription(Float64, gp('position_scale_topic'), self.scale_cb,
+                                 HAND_MODE_QOS)
         self.create_subscription(Joy, gp('clutch_topic'), self.clutch_cb, 10)
         self.create_subscription(PoseStamped, gp('haptic_pose_topic'), self.haptic_cb, 10)
         self.create_subscription(PoseStamped, gp('robot_pose_topic'), self.robot_cb, 10)
@@ -162,6 +172,22 @@ class TeleopKinovaGen3(Node):
         self.hand_mode = mode
         self.get_logger().info(f'Hand mode: {mode}')
 
+    def scale_cb(self, msg):
+        value = float(msg.data)
+        if not value > 0.0:
+            self.get_logger().warn(f'Ignoring non-positive position scale {value}')
+            return
+        if value == self.pos_sf:
+            return
+        self.pos_sf = value
+        if self.anchor is not None and self.last_command is not None:
+            # Re-anchor where the arm is being commanded now: no jump, new scale from here.
+            self.anchor = self.haptic
+            self.tcp0 = self.last_command
+            self.tcp0_anchor = kdl_utils.anchor_transform(
+                self.anchor, self.tcp0, self.viewer_robotbase)
+        self.get_logger().info(f'Position scale: {value}')
+
     def haptic_cb(self, msg):
         self.haptic = kdl_utils.pose_to_frame(msg.pose)
         self.haptic_received = time.monotonic()
@@ -190,6 +216,7 @@ class TeleopKinovaGen3(Node):
         self.anchor = None
         self.tcp0 = None
         self.tcp0_anchor = None
+        self.last_command = None
         if was_anchored and self._fresh(self.robot_received, self.robot_pose_timeout):
             self._publish(self.tcp)
 
@@ -222,9 +249,11 @@ class TeleopKinovaGen3(Node):
             self.tcp0 = self.tcp
             self.tcp0_anchor = kdl_utils.anchor_transform(
                 self.anchor, self.tcp0, self.viewer_robotbase)
+            self.last_command = self.tcp0
             return
         command = kdl_utils.relative_command(self.anchor, self.haptic, self.tcp0,
                                              self.tcp0_anchor, self.pos_sf, self.ori_sf)
+        self.last_command = command
         self._publish(command)
 
 
